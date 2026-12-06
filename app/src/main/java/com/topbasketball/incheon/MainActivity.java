@@ -1,14 +1,22 @@
 package com.topbasketball.incheon;
 
 import android.annotation.SuppressLint;
+import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -16,6 +24,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -56,6 +68,9 @@ public class MainActivity extends AppCompatActivity {
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, true);
+
+        // ★ 갤러리(Pictures/TOP배차표) 원버튼 직통 저장 브릿지 등록
+        webView.addJavascriptInterface(new AndroidDownloader(this), "AndroidDownloader");
 
         webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient() {
@@ -106,5 +121,95 @@ public class MainActivity extends AppCompatActivity {
                 );
             }
         });
+    }
+
+    public static class AndroidDownloader {
+        private final Context context;
+
+        public AndroidDownloader(Context context) {
+            this.context = context.getApplicationContext();
+        }
+
+        @JavascriptInterface
+        public String saveDataUrlToPhone(String dataUrl, String fileName) {
+            try {
+                if (dataUrl == null || dataUrl.isEmpty()) {
+                    return "ERR:이미지 데이터가 비어 있습니다.";
+                }
+                int commaIdx = dataUrl.indexOf(',');
+                if (commaIdx < 0 || commaIdx + 1 >= dataUrl.length()) {
+                    return "ERR:이미지 데이터 형식이 올바르지 않습니다.";
+                }
+                String base64Part = dataUrl.substring(commaIdx + 1);
+                byte[] bytes = Base64.decode(base64Part, Base64.DEFAULT);
+
+                String rawName = (fileName == null || fileName.trim().isEmpty())
+                        ? ("TOP_배차표_" + System.currentTimeMillis() + ".png")
+                        : fileName.trim();
+                String safeName = rawName.replaceAll("[\\\\/:*?\"<>|]", "_");
+                if (!safeName.toLowerCase(Locale.ROOT).endsWith(".png")) {
+                    safeName = safeName + ".png";
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Images.Media.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+                    values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TOP배차표");
+                    values.put(MediaStore.Images.Media.IS_PENDING, 1);
+
+                    Uri uri = context.getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) {
+                        return "ERR:갤러리 저장 경로 생성 실패";
+                    }
+
+                    OutputStream out = null;
+                    try {
+                        out = context.getContentResolver().openOutputStream(uri);
+                        if (out == null) {
+                            context.getContentResolver().delete(uri, null, null);
+                            return "ERR:파일 쓰기 실패";
+                        }
+                        out.write(bytes);
+                        out.flush();
+                    } finally {
+                        if (out != null) {
+                            try { out.close(); } catch (Exception ignored) {}
+                        }
+                    }
+
+                    ContentValues doneValues = new ContentValues();
+                    doneValues.put(MediaStore.Images.Media.IS_PENDING, 0);
+                    context.getContentResolver().update(uri, doneValues, null, null);
+                } else {
+                    File picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
+                    File dir = new File(picturesDir, "TOP배차표");
+                    if (!dir.exists()) {
+                        dir.mkdirs();
+                    }
+                    File outFile = new File(dir, safeName);
+                    FileOutputStream fos = null;
+                    try {
+                        fos = new FileOutputStream(outFile);
+                        fos.write(bytes);
+                        fos.flush();
+                    } finally {
+                        if (fos != null) {
+                            try { fos.close(); } catch (Exception ignored) {}
+                        }
+                    }
+                    MediaScannerConnection.scanFile(
+                            context,
+                            new String[]{ outFile.getAbsolutePath() },
+                            new String[]{ "image/png" },
+                            null
+                    );
+                }
+                return "OK";
+            } catch (Exception e) {
+                String msg = (e.getMessage() != null) ? e.getMessage() : e.getClass().getSimpleName();
+                return "ERR:" + msg;
+            }
+        }
     }
 }
