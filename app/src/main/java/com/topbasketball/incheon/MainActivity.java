@@ -32,6 +32,7 @@ import java.util.Locale;
 public class MainActivity extends AppCompatActivity {
 
     private WebView webView;
+    // ★ PC 크롬 주소창 끝자리가 MZRgbLhw와 다르면 아래 따옴표 안의 주소를 PC 주소로 교체하세요
     private static final String WEB_APP_URL = "https://script.google.com/macros/s/AKfycbw6Jz6lhCtzz_25Lnr3tiQX8THMqUy1wVzFAIlEtCGgH0ak7AsRlv2YhAz0Y_MZRgbLhw/exec";
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -59,7 +60,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setDisplayZoomControls(false);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
-        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
 
         String defaultUA = settings.getUserAgentString();
@@ -110,6 +111,7 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
+        webView.clearCache(true);
         webView.loadUrl(WEB_APP_URL);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
